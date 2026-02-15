@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YAK Video - Pro Feed</title>
+</head>
+<body style="background: #111; color: white; font-family: sans-serif; margin: 0;">
+
+    <div id="login-screen" style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; text-align: center;">
+        <h1 style="color: #00d2ff; font-size: 40px;">YAK? 🚀</h1>
+        <input type="text" id="admin-name" placeholder="Твій нік..." style="padding: 15px; border-radius: 12px; width: 260px; background: #222; color: white; border: 1px solid #333;">
+        <button onclick="check()" style="margin-top: 25px; padding: 15px 50px; background: #ff4757; color: white; border: none; border-radius: 12px; font-weight: bold;">УВІЙТИ</button>
+    </div>
+
+    <div id="app-screen" style="display: none;">
+        <div style="background: #222; padding: 15px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 5;">
+            <button onclick="showProfile()" style="background: none; border: 1px solid gold; color: gold; padding: 8px; border-radius: 8px;">👤 МІЙ ПРОФІЛЬ</button>
+            <div id="role-badge" style="font-size: 14px; padding: 5px 10px; border-radius: 6px; font-weight: bold;"></div>
+            <button onclick="document.getElementById('upload').click()" style="background: #2ed573; color: white; border: none; padding: 10px; border-radius: 10px; font-weight: bold;">➕ ПОСТ</button>
+            <input type="file" id="upload" accept="video/*,image/*" style="display: none;">
+        </div>
+
+        <div style="padding: 20px; max-width: 500px; margin: 0 auto;" id="feed">
+            </div>
+    </div>
+
+    <div id="profile-modal" style="display:none; position: fixed; top:0; left:0; width:100%; height:100%; background:#111; z-index:10; flex-direction: column; overflow-y: auto;">
+        <div style="padding: 20px; text-align: center;">
+            <div id="prof-avatar" style="width: 80px; height: 80px; background: gold; border-radius: 50%; margin: 20px auto; font-size: 40px; line-height: 80px;">👤</div>
+            <h2 id="prof-name">ADMIN77777$$</h2>
+            <button onclick="closeProfile()" style="background: #333; color: white; border: none; padding: 10px 20px; border-radius: 10px;">Назад до стрічки</button>
+            <hr style="border: 0.5px solid #333; margin: 20px 0;">
+            <h3>Мої відео:</h3>
+            <div id="my-videos-list"></div>
+        </div>
+    </div>
+
+    <script>
+        const MY_ADMIN_NICK = "ADMIN77777$$";
+        let db;
+
+        const request = indexedDB.open("YakDatabase", 2);
+        request.onupgradeneeded = e => {
+            db = e.target.result;
+            if(!db.objectStoreNames.contains("posts")) db.createObjectStore("posts", { keyPath: "id", autoIncrement: true });
+        };
+        request.onsuccess = e => {
+            db = e.target.result;
+            if(localStorage.getItem('myName')) login(localStorage.getItem('myName'));
+        };
+
+        function check() {
+            let name = document.getElementById('admin-name').value;
+            if(name) { localStorage.setItem('myName', name); login(name); }
+        }
+
+        function login(name) {
+            document.getElementById('prof-name').innerText = name;
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('app-screen').style.display = 'block';
+            
+            let badge = document.getElementById('role-badge');
+            let avatar = document.getElementById('prof-avatar');
+            if(name === MY_ADMIN_NICK) {
+                badge.innerText = "👑 ADMIN";
+                badge.style.background = "gold";
+                badge.style.color = "black";
+                avatar.style.background = "gold";
+            } else {
+                badge.innerText = "USER";
+                badge.style.background = "#444";
+                avatar.style.background = "#444";
+            }
+            loadPosts();
+        }
+
+        document.getElementById('upload').onchange = function(e) {
+            let file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = event => {
+                    savePost({
+                        type: file.type,
+                        data: event.target.result,
+                        author: localStorage.getItem('myName'),
+                        score: 0,
+                        isRepost: false,
+                        voters: []
+                    });
+                };
+                reader.readAsDataURL(file);
+            }
+        };
+
+        function savePost(post) {
+            const tx = db.transaction(["posts"], "readwrite");
+            tx.objectStore("posts").add(post);
+            tx.oncomplete = () => { loadPosts(); if(document.getElementById('profile-modal').style.display === 'flex') showProfile(); };
+        }
+
+        function loadPosts() {
+            const feed = document.getElementById('feed');
+            feed.innerHTML = "";
+            const tx = db.transaction(["posts"], "readonly");
+            tx.objectStore("posts").openCursor(null, 'prev').onsuccess = e => {
+                const cursor = e.target.result;
+                if (cursor) {
+                    renderPost(cursor.value, feed);
+                    cursor.continue();
+                }
+            };
+        }
+
+        function renderPost(post, container) {
+            const div = document.createElement('div');
+            div.style = "background:#222; border-radius:20px; padding:15px; margin-bottom:20px;";
+            const myName = localStorage.getItem('myName');
+            const hasVoted = post.voters.includes(myName);
+            
+            let media = post.type.startsWith('image/') ? 
+                `<img src="${post.data}" style="width:100%; border-radius:15px;">` : 
+                `<video src="${post.data}" controls style="width:100%; border-radius:15px;"></video>`;
+            
+            div.innerHTML = `
+                <div style="text-align:left; color:gold; margin-bottom:10px;">
+                    <b>@${post.author}</b> ${post.isRepost ? '<span style="color:#888; font-size:12px;">(Репост 🔄)</span>' : ''}
+                </div>
+                ${media}
+                <div style="display:flex; justify-content: space-around; margin-top:15px;">
+                    <button onclick="vote(${post.id}, 1)" ${hasVoted ? 'disabled style="opacity:0.3"' : ''}>❤️</button>
+                    <button onclick="vote(${post.id}, 10)" ${hasVoted ? 'disabled style="opacity:0.3"' : ''}>✖️</button>
+                    <button onclick="vote(${post.id}, -1)" ${hasVoted ? 'disabled style="opacity:0.3"' : ''}>👎</button>
+                    <button onclick="repost(${post.id})">🔄</button>
+                </div>
+                <p>Рейтинг: <b>${post.score}</b></p>
+            `;
+            container.appendChild(div);
+        }
+
+        function vote(id, pts) {
+            const tx = db.transaction(["posts"], "readwrite");
+            const store = tx.objectStore("posts");
+            store.get(id).onsuccess = e => {
+                const post = e.target.result;
+                const myName = localStorage.getItem('myName');
+                if(!post.voters.includes(myName)) {
+                    post.score += pts;
+                    post.voters.push(myName);
+                    store.put(post);
+                    tx.oncomplete = () => loadPosts();
+                }
+            };
+        }
+
+        function repost(id) {
+            const tx = db.transaction(["posts"], "readonly");
+            tx.objectStore("posts").get(id).onsuccess = e => {
+                const original = e.target.result;
+                const newPost = {...original, id: undefined, author: localStorage.getItem('myName'), isRepost: true, score: 0, voters: []};
+                savePost(newPost);
+            };
+        }
+
+        function showProfile() {
+            document.getElementById('profile-modal').style.display = 'flex';
+            const list = document.getElementById('my-videos-list');
+            list.innerHTML = "";
+            const myName = localStorage.getItem('myName');
+            const tx = db.transaction(["posts"], "readonly");
+            tx.objectStore("posts").openCursor(null, 'prev').onsuccess = e => {
+                const cursor = e.target.result;
+                if (cursor) {
+                    if(cursor.value.author === myName) renderPost(cursor.value, list);
+                    cursor.continue();
+                }
+            };
+        }
+
+        function closeProfile() { document.getElementById('profile-modal').style.display = 'none'; }
+    </script>
+    <style>button { background: #333; border: none; color: white; padding: 10px; border-radius: 10px; font-size: 20px; }</style>
+</body>
+</html>
